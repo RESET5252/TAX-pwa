@@ -221,11 +221,22 @@ function renderNotes(){
     ${Object.keys(defs).map(k => `
       <label class="flex items-center gap-2 text-sm">
         <span class="font-extrabold w-24 shrink-0">${k}</span>
-        <input value="${esc(notes[k] ?? defs[k])}" onchange="saveNote('${k}', this.value)"
-          class="flex-1 min-w-0 w-full px-3 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-amber-100 dark:border-amber-900 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500">
+        <textarea rows="1" onfocus="expandNote(this)" onblur="collapseNote('${k}', this)"
+          class="flex-1 min-w-0 w-full px-3 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-amber-100 dark:border-amber-900 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500 resize-none overflow-hidden whitespace-nowrap text-ellipsis">${esc(notes[k] ?? defs[k])}</textarea>
       </label>`).join('')}
     </div>` : ''}
   </div>`;
+}
+function expandNote(el){
+  el.classList.remove('whitespace-nowrap','text-ellipsis','overflow-hidden');
+  el.style.height = 'auto';
+  el.style.height = el.scrollHeight + 'px';
+}
+function collapseNote(k, el){
+  saveNote(k, el.value);
+  el.classList.add('whitespace-nowrap','text-ellipsis','overflow-hidden');
+  el.style.height = '';
+  el.scrollTop = 0;
 }
 function toggleNotes(){ safeSet('tax_notes_open', safeGet('tax_notes_open') === '0' ? '1' : '0'); renderNotes(); }
 function saveNote(k, v){
