@@ -270,8 +270,20 @@ function priceSeries(name){
 function renderChart(){
   const el = document.getElementById('chart');
   const isLand = catFilter === '토지·건물';
-  let byYear;
-  if (isLand && chartMode !== '세금') {
+  const isCar = catFilter === '자동차세금' || catFilter === '자동차보험료';
+  let byYear, series = null;
+  if (isCar) {
+    series = {};
+    items.filter(it => it.cat === catFilter).forEach(it => {
+      const car = it.item.split(' ')[0];
+      series[car] = series[car] || {};
+      series[car][it.year] = (series[car][it.year] || 0) + (+it.amount || 0);
+    });
+    byYear = {};
+    Object.values(series).forEach(m => Object.entries(m).forEach(([y,v]) => { byYear[y] = (byYear[y]||0) + v; }));
+  }
+  if (isCar) { /* series 사용 */ }
+  else if (isLand && chartMode !== '세금') {
     byYear = priceSeries(chartMode);
   } else {
     let rows = items.filter(it => catFilter === '전체' ? it.cat !== '공시지가'
@@ -283,7 +295,8 @@ function renderChart(){
   const years = Object.keys(byYear).map(Number).sort((a,b) => a-b);
   if (years.length < 2) { el.innerHTML = ''; return; }
   const vals = years.map(y => byYear[y]);
-  const max = Math.max(...vals), min = Math.min(...vals, 0);
+  const allVals = series ? Object.values(series).flatMap(m => Object.values(m)) : vals;
+  const max = Math.max(...allVals), min = Math.min(...allVals, 0);
   const W = 640, H = 200, padL = 34, padR = 34, padT = 26, padB = 24;
   const x = i => padL + (W - padL - padR) * (years.length === 1 ? 0.5 : i / (years.length - 1));
   const y = v => padT + (H - padT - padB) * (1 - (v - min) / (max - min || 1));
@@ -299,9 +312,18 @@ function renderChart(){
     <p class="font-extrabold text-sm mb-1">${label}</p>
     ${modeBtns}
     <p class="text-[11px] text-slate-500 dark:text-slate-400 mb-2">최근 ${years[years.length-1]}년 ${won(vals[vals.length-1])} · 최고 ${won(max)}</p>
+    ${series ? `<div class="flex gap-3 mb-2 flex-wrap">${Object.keys(series).map((car,i) =>
+      `<span class="flex items-center gap-1.5 text-xs font-bold"><span class="inline-block w-3 h-3 rounded-full" style="background:${['#d97706','#0ea5e9','#10b981','#f43f5e'][i%4]}"></span>${esc(car)}</span>`).join('')}</div>` : ''}
     <svg viewBox="0 0 ${W} ${H}" class="w-full">
+      ${series ? Object.entries(series).map(([car, m], si) => {
+        const color = ['#d97706','#0ea5e9','#10b981','#f43f5e'][si%4];
+        const cy = years.filter(yr => m[yr] !== undefined);
+        const cpts = cy.map(yr => x(years.indexOf(yr)).toFixed(1) + ',' + y(m[yr]).toFixed(1)).join(' ');
+        return `<polyline points="${cpts}" fill="none" stroke="${color}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>`
+          + cy.map(yr => `<circle cx="${x(years.indexOf(yr))}" cy="${y(m[yr])}" r="4" fill="${color}"><title>${car} ${yr}년 ${won(m[yr])}</title></circle>`).join('');
+      }).join('') : `
       <polyline points="${pts}" fill="none" stroke="#d97706" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-      ${vals.map((v,i) => `<circle cx="${x(i)}" cy="${y(v)}" r="4" fill="#d97706"><title>${years[i]}년 ${won(v)}</title></circle>`).join('')}
+      ${vals.map((v,i) => `<circle cx="${x(i)}" cy="${y(v)}" r="4" fill="#d97706"><title>${years[i]}년 ${won(v)}</title></circle>`).join('')}`}
       ${years.map((yr,i) => (i % Math.ceil(years.length/8) === 0 || i === years.length-1)
         ? `<text x="${x(i)}" y="${H-6}" text-anchor="middle" font-size="13" fill="currentColor" opacity="0.55">${yr}</text>` : '').join('')}
     </svg>
