@@ -147,7 +147,7 @@ function render(){
   const year = new Date().getFullYear();
   let yTotal = 0;
   items.forEach(it => { if (+it.year === year && it.cat !== '공시지가') yTotal += +it.amount||0; });
-  document.getElementById('summary').innerHTML = `
+  document.getElementById('summary').innerHTML = catFilter === '전체' ? '' : `
     <div class="bg-amber-50 dark:bg-amber-950/50 border border-amber-100 dark:border-amber-900 rounded-2xl p-3 text-center">
       <p class="text-[11px] font-bold text-slate-500">${year}년 세금·보험료 합계</p>
       <p class="font-extrabold mt-0.5">${won(yTotal)}</p></div>
@@ -186,6 +186,7 @@ function render(){
                 <span class="text-[11px] font-bold px-2 py-0.5 rounded-md ${CAT_COLORS[it.cat] || CAT_COLORS['기타']}">${esc(it.cat)}</span>
                 ${it.due ? `<span class="text-[11px] text-slate-400 font-medium">${esc(it.due)}</span>` : ''}
                 ${+it.amount < 0 ? '<span class="text-[11px] font-extrabold px-2 py-0.5 rounded-md bg-emerald-600 text-white">환급</span>' : ''}
+                ${(it.memo||'').includes('월납') ? '<span class="text-[11px] font-extrabold px-2 py-0.5 rounded-md bg-yellow-500 text-white">월납</span>' : ''}
               </div>
               <h3 class="font-extrabold">${esc(it.item)}</h3>
               ${it.memo ? `<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">${esc(it.memo)}</p>` : ''}
@@ -269,6 +270,7 @@ function priceSeries(name){
 
 function renderChart(){
   const el = document.getElementById('chart');
+  if (catFilter === '전체') { el.innerHTML = ''; return; }
   const isLand = catFilter === '토지·건물';
   const isCar = catFilter === '자동차세금' || catFilter === '자동차보험료';
   let byYear, series = null;
