@@ -38,6 +38,7 @@ if (localStorage.getItem('tax_theme') === 'dark' || (!localStorage.getItem('tax_
 
 <main class="max-w-2xl mx-auto px-4 pt-4 space-y-3">
   <section id="summary" class="grid grid-cols-[1.5fr_1fr] gap-2"></section>
+  <section id="chart"></section>
   <section id="list" class="space-y-4"></section>
 </main>
 
@@ -112,7 +113,8 @@ if (localStorage.getItem('tax_theme') === 'dark' || (!localStorage.getItem('tax_
 
 <script>
 const KEY_DATA = 'tax_data_v1';
-const CATS = ['전체','자동차세금','자동차보험료','생명보험료','토지·건물세금','공시지가'];
+const CATS = ['전체','자동차세금','자동차보험료','생명보험료','토지·건물·공시지가'];
+const CAT_COLORS = {'자동차세금':'bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200','자동차보험료':'bg-orange-100 text-orange-800 dark:bg-orange-900 dark:text-orange-200','생명보험료':'bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200','토지·건물세금':'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-200','공시지가':'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-200','기타':'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'};
 let items = [], catFilter = '전체';
 
 function safeGet(k){ try { return localStorage.getItem(k); } catch(e){ return null; } }
@@ -154,7 +156,7 @@ function render(){
 
   const q = document.getElementById('searchInput').value.trim();
   let list = items.filter(it =>
-    (catFilter === '전체' || it.cat === catFilter) &&
+    (catFilter === '전체' || it.cat === catFilter || (catFilter === '토지·건물·공시지가' && (it.cat === '토지·건물세금' || it.cat === '공시지가'))) &&
     (!q || it.item.includes(q) || it.cat.includes(q) || (it.memo||'').includes(q)));
   list.sort((a,b) => (+b.year - +a.year) || String(a.cat).localeCompare(String(b.cat)));
 
@@ -163,16 +165,15 @@ function render(){
     el.innerHTML = `<div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-8 text-center">
       <p class="font-bold text-slate-600 dark:text-slate-300">${items.length ? '조건에 맞는 기록이 없어요.' : '아직 기록이 없어요.'}</p>
       <p class="text-xs text-slate-400 mt-1">아래 + 기록 추가, 또는 백업에서 CSV를 가져와 보세요.</p></div>`;
+    renderChart();
     return;
   }
   const years = [...new Set(list.map(i => +i.year))].sort((a,b) => b-a);
   el.innerHTML = years.map(y => {
     const rows = list.filter(i => +i.year === y);
-    const subtotal = rows.filter(i => i.cat !== '공시지가').reduce((s,i) => s + (+i.amount||0), 0);
     return `<section>
-      <div class="flex items-baseline justify-between px-1 mb-2">
+      <div class="px-1 mb-2">
         <h2 class="font-extrabold text-base">${y}년</h2>
-        ${subtotal ? `<span class="text-xs font-bold text-slate-500 dark:text-slate-400">세금·보험 ${won(subtotal)}</span>` : ''}
       </div>
       <div class="space-y-2">
       ${rows.map(it => `
@@ -180,7 +181,7 @@ function render(){
           <div class="flex items-start justify-between gap-3">
             <div class="min-w-0">
               <div class="flex flex-wrap items-center gap-1.5 mb-1">
-                <span class="text-[11px] font-bold px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 dark:bg-amber-950 dark:text-amber-300">${esc(it.cat)}</span>
+                <span class="text-[11px] font-bold px-2 py-0.5 rounded-md ${CAT_COLORS[it.cat] || CAT_COLORS['기타']}">${esc(it.cat)}</span>
                 ${it.due ? `<span class="text-[11px] text-slate-400 font-medium">${esc(it.due)}</span>` : ''}
                 ${+it.amount < 0 ? '<span class="text-[11px] font-extrabold px-2 py-0.5 rounded-md bg-emerald-600 text-white">환급</span>' : ''}
               </div>
@@ -193,6 +194,37 @@ function render(){
       </div>
     </section>`;
   }).join('');
+}
+
+
+function renderChart(){
+  const el = document.getElementById('chart');
+  let rows = items.filter(it => catFilter === '전체' ? it.cat !== '공시지가'
+    : catFilter === '토지·건물·공시지가' ? it.cat === '토지·건물세금'
+    : it.cat === catFilter);
+  const byYear = {};
+  rows.forEach(it => { byYear[it.year] = (byYear[it.year] || 0) + (+it.amount || 0); });
+  const years = Object.keys(byYear).map(Number).sort((a,b) => a-b);
+  if (years.length < 2) { el.innerHTML = ''; return; }
+  const vals = years.map(y => byYear[y]);
+  const max = Math.max(...vals), min = Math.min(...vals, 0);
+  const W = 640, H = 200, padL = 8, padR = 8, padT = 26, padB = 24;
+  const x = i => padL + (W - padL - padR) * (years.length === 1 ? 0.5 : i / (years.length - 1));
+  const y = v => padT + (H - padT - padB) * (1 - (v - min) / (max - min || 1));
+  const pts = vals.map((v,i) => x(i).toFixed(1) + ',' + y(v).toFixed(1)).join(' ');
+  const label = catFilter === '전체' ? '연도별 세금·보험료 합계'
+    : catFilter === '토지·건물·공시지가' ? '연도별 토지·건물세금 합계 (공시지가 제외)'
+    : '연도별 ' + catFilter + ' 합계';
+  el.innerHTML = `<div class="bg-amber-50 dark:bg-amber-950/50 border border-amber-100 dark:border-amber-900 rounded-2xl p-4">
+    <p class="font-extrabold text-sm mb-1">${label}</p>
+    <p class="text-[11px] text-slate-500 dark:text-slate-400 mb-2">최근 ${years[years.length-1]}년 ${won(vals[vals.length-1])} · 최고 ${won(max)}</p>
+    <svg viewBox="0 0 ${W} ${H}" class="w-full">
+      <polyline points="${pts}" fill="none" stroke="#d97706" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+      ${vals.map((v,i) => `<circle cx="${x(i)}" cy="${y(v)}" r="4" fill="#d97706"><title>${years[i]}년 ${won(v)}</title></circle>`).join('')}
+      ${years.map((yr,i) => (i % Math.ceil(years.length/8) === 0 || i === years.length-1)
+        ? `<text x="${x(i)}" y="${H-6}" text-anchor="middle" font-size="13" fill="currentColor" opacity="0.55">${yr}</text>` : '').join('')}
+    </svg>
+  </div>`;
 }
 
 function openForm(id){
