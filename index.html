@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>세금·보험 장부</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#b45309">
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+tailwind.config = { darkMode: 'class' };
+if (localStorage.getItem('tax_theme') === 'dark' || (!localStorage.getItem('tax_theme') && matchMedia('(prefers-color-scheme: dark)').matches)) document.documentElement.classList.add('dark');
+</script>
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Malgun Gothic", sans-serif; }
+  input[type="number"]::-webkit-outer-spin-button, input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+  input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
+</style>
+</head>
+<body class="bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 min-h-screen pb-24">
+
+<header class="sticky top-0 z-30 bg-slate-100/90 dark:bg-slate-950/90 backdrop-blur border-b border-slate-200 dark:border-slate-800">
+  <div class="max-w-2xl mx-auto px-4 py-3 flex items-center gap-3">
+    <img src="icon-192.png" alt="" class="w-10 h-10 rounded-xl shrink-0">
+    <div class="flex-1 min-w-0">
+      <h1 class="font-extrabold text-lg leading-tight">세금·보험 장부</h1>
+      <p class="text-[11px] text-slate-500 dark:text-slate-400">자동차 · 재산세 · 보험료 · 공시지가</p>
+    </div>
+    <button onclick="openBackup()" class="p-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold">백업</button>
+    <button onclick="toggleTheme()" class="p-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700" title="다크모드">🌓</button>
+  </div>
+  <div class="max-w-2xl mx-auto px-4 pb-3 space-y-2">
+    <input id="searchInput" type="text" placeholder="항목으로 검색 (차량번호, 재산세 등)" oninput="render()"
+      class="w-full px-4 py-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500">
+    <div class="flex gap-1.5 overflow-x-auto pb-0.5" id="catChips"></div>
+  </div>
+</header>
+
+<main class="max-w-2xl mx-auto px-4 pt-4 space-y-3">
+  <section id="summary" class="grid grid-cols-[1.5fr_1fr] gap-2"></section>
+  <section id="list" class="space-y-4"></section>
+</main>
+
+<button onclick="openForm()" class="fixed bottom-5 right-5 z-30 bg-amber-600 hover:bg-amber-500 text-white font-extrabold px-5 py-3.5 rounded-full shadow-lg shadow-amber-600/30 active:scale-95 transition">+ 기록 추가</button>
+
+<div id="formModal" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4">
+  <div class="bg-white dark:bg-slate-900 w-full max-w-lg rounded-t-3xl sm:rounded-3xl p-5 max-h-[92vh] overflow-y-auto">
+    <div class="flex items-center justify-between mb-4">
+      <h2 id="formTitle" class="font-extrabold text-lg">기록 추가</h2>
+      <button onclick="closeForm()" class="p-2 rounded-xl text-slate-400">✕</button>
+    </div>
+    <input type="hidden" id="fId">
+    <div class="space-y-3">
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-bold text-slate-500 mb-1">연도</label>
+          <input id="fYear" type="number" inputmode="numeric" placeholder="2026" class="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500">
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-500 mb-1">분류</label>
+          <select id="fCat" class="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500">
+            <option>자동차세금</option><option>자동차보험료</option><option>생명보험료</option><option>토지·건물세금</option><option>공시지가</option><option>기타</option>
+          </select>
+        </div>
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-bold text-slate-500 mb-1">항목</label>
+          <input id="fItem" type="text" list="itemList" placeholder="29러3252" class="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500">
+          <datalist id="itemList"></datalist>
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-500 mb-1">납부시기</label>
+          <input id="fDue" type="text" list="dueList" placeholder="1월" class="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500">
+          <datalist id="dueList"><option>1월</option><option>2월</option><option>7월</option><option>8월</option><option>9월</option><option>익년 2월</option></datalist>
+        </div>
+      </div>
+      <div>
+        <label class="block text-xs font-bold text-slate-500 mb-1">금액 (원)</label>
+        <input id="fAmount" type="number" inputmode="numeric" placeholder="652450" class="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-base font-bold focus:outline-none focus:ring-2 focus:ring-amber-500">
+        <label class="flex items-center gap-2 text-sm font-semibold py-2">
+          <input id="fRefund" type="checkbox" class="w-4 h-4 accent-amber-600"> 환급·정산 (주행거리 정산 등, 합계에서 차감)
+        </label>
+      </div>
+      <div>
+        <label class="block text-xs font-bold text-slate-500 mb-1">메모</label>
+        <input id="fMemo" type="text" placeholder="무배당 퓨처30+ 등" class="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500">
+      </div>
+    </div>
+    <div class="flex gap-2 mt-5">
+      <button id="deleteBtn" onclick="deleteItem()" class="hidden px-4 py-3 rounded-xl bg-rose-50 dark:bg-rose-950 text-rose-600 dark:text-rose-400 font-extrabold text-sm">삭제</button>
+      <button onclick="saveItem()" class="flex-1 py-3 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-extrabold">저장</button>
+    </div>
+  </div>
+</div>
+
+<div id="backupModal" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4">
+  <div class="bg-white dark:bg-slate-900 w-full max-w-lg rounded-t-3xl sm:rounded-3xl p-5">
+    <div class="flex items-center justify-between mb-4">
+      <h2 class="font-extrabold text-lg">백업 · 복원</h2>
+      <button onclick="closeBackup()" class="p-2 rounded-xl text-slate-400">✕</button>
+    </div>
+    <p class="text-sm text-slate-500 dark:text-slate-400 mb-4">데이터는 이 기기에만 저장돼요. 핸드폰을 바꾸기 전에 CSV로 내려받아 두고, 새 기기에서 가져오면 복원됩니다.</p>
+    <div class="grid grid-cols-2 gap-2">
+      <button onclick="exportCsv()" class="py-3 rounded-xl bg-amber-600 text-white font-bold text-sm">CSV 다운로드</button>
+      <label class="py-3 rounded-xl bg-slate-100 dark:bg-slate-800 font-bold text-sm text-center cursor-pointer">CSV 가져오기
+        <input id="csvFile" type="file" accept=".csv" class="hidden" onchange="importCsv(this)">
+      </label>
+    </div>
+  </div>
+</div>
+
+<script>
+const KEY_DATA = 'tax_data_v1';
+const CATS = ['전체','자동차세금','자동차보험료','생명보험료','토지·건물세금','공시지가'];
+let items = [], catFilter = '전체';
+
+function safeGet(k){ try { return localStorage.getItem(k); } catch(e){ return null; } }
+function safeSet(k,v){ try { localStorage.setItem(k,v); } catch(e){} }
+function esc(s){ return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function won(n){ return Number(n||0).toLocaleString('ko-KR') + '원'; }
+
+function load(){
+  try { items = JSON.parse(safeGet(KEY_DATA) || '[]'); } catch(e){ items = []; }
+  if (!Array.isArray(items)) items = [];
+}
+function save(){ safeSet(KEY_DATA, JSON.stringify(items)); }
+function toggleTheme(){
+  const dark = document.documentElement.classList.toggle('dark');
+  safeSet('tax_theme', dark ? 'dark' : 'light');
+}
+function setCat(c){ catFilter = c; render(); }
+
+function render(){
+  document.getElementById('catChips').innerHTML = CATS.map(c => {
+    const on = c === catFilter;
+    return `<button onclick="setCat('${c}')" class="shrink-0 px-3 py-1.5 rounded-full text-xs font-bold ${on
+      ? 'bg-amber-600 text-white ring-2 ring-amber-300 dark:ring-amber-400'
+      : 'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'}">${c}</button>`;
+  }).join('');
+  document.getElementById('itemList').innerHTML =
+    [...new Set(items.map(i => i.item).filter(Boolean))].map(n => `<option value="${esc(n)}">`).join('');
+
+  const year = new Date().getFullYear();
+  let yTotal = 0;
+  items.forEach(it => { if (+it.year === year && it.cat !== '공시지가') yTotal += +it.amount||0; });
+  document.getElementById('summary').innerHTML = `
+    <div class="bg-amber-50 dark:bg-amber-950/50 border border-amber-100 dark:border-amber-900 rounded-2xl p-3 text-center">
+      <p class="text-[11px] font-bold text-slate-500">${year}년 세금·보험료 합계</p>
+      <p class="font-extrabold mt-0.5">${won(yTotal)}</p></div>
+    <div class="bg-amber-50 dark:bg-amber-950/50 border border-amber-100 dark:border-amber-900 rounded-2xl p-3 text-center">
+      <p class="text-[11px] font-bold text-slate-500">전체 기록</p>
+      <p class="font-extrabold mt-0.5">${items.length}건</p></div>`;
+
+  const q = document.getElementById('searchInput').value.trim();
+  let list = items.filter(it =>
+    (catFilter === '전체' || it.cat === catFilter) &&
+    (!q || it.item.includes(q) || it.cat.includes(q) || (it.memo||'').includes(q)));
+  list.sort((a,b) => (+b.year - +a.year) || String(a.cat).localeCompare(String(b.cat)));
+
+  const el = document.getElementById('list');
+  if (!list.length) {
+    el.innerHTML = `<div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-8 text-center">
+      <p class="font-bold text-slate-600 dark:text-slate-300">${items.length ? '조건에 맞는 기록이 없어요.' : '아직 기록이 없어요.'}</p>
+      <p class="text-xs text-slate-400 mt-1">아래 + 기록 추가, 또는 백업에서 CSV를 가져와 보세요.</p></div>`;
+    return;
+  }
+  const years = [...new Set(list.map(i => +i.year))].sort((a,b) => b-a);
+  el.innerHTML = years.map(y => {
+    const rows = list.filter(i => +i.year === y);
+    const subtotal = rows.filter(i => i.cat !== '공시지가').reduce((s,i) => s + (+i.amount||0), 0);
+    return `<section>
+      <div class="flex items-baseline justify-between px-1 mb-2">
+        <h2 class="font-extrabold text-base">${y}년</h2>
+        ${subtotal ? `<span class="text-xs font-bold text-slate-500 dark:text-slate-400">세금·보험 ${won(subtotal)}</span>` : ''}
+      </div>
+      <div class="space-y-2">
+      ${rows.map(it => `
+        <article onclick="openForm('${it.id}')" class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 cursor-pointer active:scale-[0.99] transition">
+          <div class="flex items-start justify-between gap-3">
+            <div class="min-w-0">
+              <div class="flex flex-wrap items-center gap-1.5 mb-1">
+                <span class="text-[11px] font-bold px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 dark:bg-amber-950 dark:text-amber-300">${esc(it.cat)}</span>
+                ${it.due ? `<span class="text-[11px] text-slate-400 font-medium">${esc(it.due)}</span>` : ''}
+                ${+it.amount < 0 ? '<span class="text-[11px] font-extrabold px-2 py-0.5 rounded-md bg-emerald-600 text-white">환급</span>' : ''}
+              </div>
+              <h3 class="font-extrabold">${esc(it.item)}</h3>
+              ${it.memo ? `<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">${esc(it.memo)}</p>` : ''}
+            </div>
+            <p class="font-extrabold shrink-0 ${+it.amount < 0 ? 'text-emerald-600 dark:text-emerald-400' : ''}">${+it.amount < 0 ? '−' : ''}${won(Math.abs(+it.amount||0))}</p>
+          </div>
+        </article>`).join('')}
+      </div>
+    </section>`;
+  }).join('');
+}
+
+function openForm(id){
+  const it = id ? items.find(i => i.id === id) : null;
+  document.getElementById('formTitle').textContent = it ? '기록 수정' : '기록 추가';
+  document.getElementById('fId').value = it ? it.id : '';
+  document.getElementById('fYear').value = it ? it.year : new Date().getFullYear();
+  document.getElementById('fCat').value = it ? it.cat : '자동차세금';
+  document.getElementById('fItem').value = it ? it.item : '';
+  document.getElementById('fDue').value = it ? (it.due || '') : '';
+  document.getElementById('fAmount').value = it ? Math.abs(+it.amount||0) : '';
+  document.getElementById('fRefund').checked = it ? +it.amount < 0 : false;
+  document.getElementById('fMemo').value = it ? (it.memo || '') : '';
+  document.getElementById('deleteBtn').classList.toggle('hidden', !it);
+  document.getElementById('formModal').classList.remove('hidden');
+}
+function closeForm(){ document.getElementById('formModal').classList.add('hidden'); }
+function saveItem(){
+  const item = document.getElementById('fItem').value.trim();
+  const amount = Number(document.getElementById('fAmount').value);
+  const year = Number(document.getElementById('fYear').value);
+  if (!item) { alert('항목을 입력해 주세요.'); return; }
+  if (!amount || amount <= 0) { alert('금액을 입력해 주세요.'); return; }
+  if (!year) { alert('연도를 입력해 주세요.'); return; }
+  const data = {
+    year,
+    cat: document.getElementById('fCat').value,
+    item,
+    due: document.getElementById('fDue').value.trim(),
+    amount: document.getElementById('fRefund').checked ? -amount : amount,
+    memo: document.getElementById('fMemo').value.trim()
+  };
+  const id = document.getElementById('fId').value;
+  if (id) {
+    const i = items.findIndex(x => x.id === id);
+    if (i >= 0) items[i] = { ...items[i], ...data };
+  } else {
+    items.push({ id: 't' + Date.now().toString(36) + Math.random().toString(36).slice(2,6), ...data });
+  }
+  save(); closeForm(); render();
+}
+function deleteItem(){
+  const id = document.getElementById('fId').value;
+  if (!confirm('이 기록을 삭제할까요?')) return;
+  items = items.filter(i => i.id !== id);
+  save(); closeForm(); render();
+}
+
+function openBackup(){ document.getElementById('backupModal').classList.remove('hidden'); }
+function closeBackup(){ document.getElementById('backupModal').classList.add('hidden'); }
+function exportCsv(){
+  const head = '연도,분류,항목,납부시기,금액,메모';
+  const rows = [...items].sort((a,b) => +b.year - +a.year)
+    .map(it => [it.year, it.cat, it.item, it.due||'', it.amount, it.memo||'']
+      .map(v => `"${String(v).replace(/"/g,'""')}"`).join(','));
+  const blob = new Blob(['\ufeff' + head + '\n' + rows.join('\n')], { type: 'text/csv' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = '세금보험장부.csv'; a.click();
+  URL.revokeObjectURL(a.href);
+}
+function importCsv(input){
+  const file = input.files[0]; if (!file) return;
+  file.text().then(text => {
+    const lines = text.replace(/^\ufeff/, '').trim().split(/\r?\n/).slice(1);
+    const parsed = lines.map((line, i) => {
+      const c = line.match(/("([^"]|"")*"|[^,]*)(,|$)/g).map(s => s.replace(/,$/,'').replace(/^"|"$/g,'').replace(/""/g,'"'));
+      return { id: 't' + Date.now().toString(36) + i, year: Number(c[0]), cat: c[1] || '기타',
+        item: c[2] || '', due: c[3] || '', amount: Number(String(c[4]).replace(/[^0-9.-]/g,'')) || 0, memo: c[5] || '' };
+    }).filter(r => r.item && r.year);
+    if (!parsed.length) { alert('가져올 기록이 없어요.'); return; }
+    if (items.length && !confirm(`CSV 기록 ${parsed.length}건으로 현재 데이터를 교체할까요?`)) return;
+    items = parsed; save(); render(); closeBackup();
+  });
+  input.value = '';
+}
+
+load(); render();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+</script>
+</body>
+</html>
