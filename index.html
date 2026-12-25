@@ -208,15 +208,26 @@ function renderNotes(){
   let notes = {};
   try { notes = JSON.parse(safeGet('tax_notes') || '{}'); } catch(e){}
   const defs = { '원주': '공동소유', '더샵스타파크': '2017년 계약', '청솔마을': '2013년 이사' };
-  el.innerHTML = `<div class="bg-amber-50 dark:bg-amber-950/50 border border-amber-100 dark:border-amber-900 rounded-2xl p-4 space-y-2">
+  const open = safeGet('tax_notes_open') !== '0';
+  el.innerHTML = `<div class="bg-amber-50 dark:bg-amber-950/50 border border-amber-100 dark:border-amber-900 rounded-2xl p-4">
+    <div class="flex items-center justify-between">
+      <span class="font-extrabold text-sm">메모</span>
+      <button onclick="toggleNotes()" aria-label="메모 접기/펼치기"
+        class="relative w-12 h-7 rounded-full transition-colors ${open ? 'bg-amber-600' : 'bg-slate-300 dark:bg-slate-700'}">
+        <span class="absolute top-0.5 ${open ? 'right-0.5' : 'left-0.5'} w-6 h-6 rounded-full bg-white shadow transition-all"></span>
+      </button>
+    </div>
+    ${open ? `<div class="space-y-2 mt-3">
     ${Object.keys(defs).map(k => `
       <label class="flex items-center gap-2 text-sm">
         <span class="font-extrabold w-24 shrink-0">${k}</span>
         <input value="${esc(notes[k] ?? defs[k])}" onchange="saveNote('${k}', this.value)"
-          class="flex-1 px-3 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-amber-100 dark:border-amber-900 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500">
+          class="flex-1 min-w-0 w-full px-3 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-amber-100 dark:border-amber-900 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500">
       </label>`).join('')}
+    </div>` : ''}
   </div>`;
 }
+function toggleNotes(){ safeSet('tax_notes_open', safeGet('tax_notes_open') === '0' ? '1' : '0'); renderNotes(); }
 function saveNote(k, v){
   let notes = {};
   try { notes = JSON.parse(safeGet('tax_notes') || '{}'); } catch(e){}
@@ -262,7 +273,7 @@ function renderChart(){
   if (years.length < 2) { el.innerHTML = ''; return; }
   const vals = years.map(y => byYear[y]);
   const max = Math.max(...vals), min = Math.min(...vals, 0);
-  const W = 640, H = 200, padL = 8, padR = 8, padT = 26, padB = 24;
+  const W = 640, H = 200, padL = 34, padR = 34, padT = 26, padB = 24;
   const x = i => padL + (W - padL - padR) * (years.length === 1 ? 0.5 : i / (years.length - 1));
   const y = v => padT + (H - padT - padB) * (1 - (v - min) / (max - min || 1));
   const pts = vals.map((v,i) => x(i).toFixed(1) + ',' + y(v).toFixed(1)).join(' ');
