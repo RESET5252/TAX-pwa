@@ -37,7 +37,6 @@ if (localStorage.getItem('tax_theme') === 'dark' || (!localStorage.getItem('tax_
 </header>
 
 <main class="max-w-2xl mx-auto px-4 pt-4 space-y-3">
-  <section id="summary" class="grid grid-cols-[1.5fr_1fr] gap-2"></section>
   <section id="notes"></section>
   <section id="chart"></section>
   <section id="list" class="space-y-4"></section>
@@ -139,21 +138,10 @@ function render(){
     const on = c === catFilter;
     return `<button onclick="setCat('${c}')" class="shrink-0 px-3 py-1.5 rounded-full text-xs font-bold ${on
       ? 'bg-amber-600 text-white ring-2 ring-amber-300 dark:ring-amber-400'
-      : 'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'}">${c}</button>`;
+      : 'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'}">${c === '전체' ? `전체 (${items.length}건)` : c}</button>`;
   }).join('');
   document.getElementById('itemList').innerHTML =
     [...new Set(items.map(i => i.item).filter(Boolean))].map(n => `<option value="${esc(n)}">`).join('');
-
-  const year = new Date().getFullYear();
-  let yTotal = 0;
-  items.forEach(it => { if (+it.year === year && it.cat !== '공시지가') yTotal += +it.amount||0; });
-  document.getElementById('summary').innerHTML = catFilter === '전체' ? '' : `
-    <div class="bg-amber-50 dark:bg-amber-950/50 border border-amber-100 dark:border-amber-900 rounded-2xl p-3 text-center">
-      <p class="text-[11px] font-bold text-slate-500">${year}년 세금·보험료 합계</p>
-      <p class="font-extrabold mt-0.5">${won(yTotal)}</p></div>
-    <div class="bg-amber-50 dark:bg-amber-950/50 border border-amber-100 dark:border-amber-900 rounded-2xl p-3 text-center">
-      <p class="text-[11px] font-bold text-slate-500">전체 기록</p>
-      <p class="font-extrabold mt-0.5">${items.length}건</p></div>`;
 
   const q = document.getElementById('searchInput').value.trim();
   let list = items.filter(it =>
@@ -186,7 +174,7 @@ function render(){
                 <span class="text-[11px] font-bold px-2 py-0.5 rounded-md ${CAT_COLORS[it.cat] || CAT_COLORS['기타']}">${esc(it.cat)}</span>
                 ${it.due ? `<span class="text-[11px] text-slate-400 font-medium">${esc(it.due)}</span>` : ''}
                 ${+it.amount < 0 ? '<span class="text-[11px] font-extrabold px-2 py-0.5 rounded-md bg-emerald-600 text-white">환급</span>' : ''}
-                ${(it.memo||'').includes('월납') ? '<span class="text-[11px] font-extrabold px-2 py-0.5 rounded-md bg-yellow-500 text-white">월납</span>' : ''}
+                ${(it.memo||'').includes('매월') ? '<span class="text-[11px] font-extrabold px-2 py-0.5 rounded-md bg-yellow-500 text-white">매월</span>' : ''}
               </div>
               <h3 class="font-extrabold">${esc(it.item)}</h3>
               ${it.memo ? `<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">${esc(it.memo)}</p>` : ''}
