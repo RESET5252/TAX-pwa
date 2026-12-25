@@ -38,6 +38,7 @@ if (localStorage.getItem('tax_theme') === 'dark' || (!localStorage.getItem('tax_
 
 <main class="max-w-2xl mx-auto px-4 pt-4 space-y-3">
   <section id="summary" class="grid grid-cols-[1.5fr_1fr] gap-2"></section>
+  <section id="notes"></section>
   <section id="chart"></section>
   <section id="list" class="space-y-4"></section>
 </main>
@@ -113,9 +114,9 @@ if (localStorage.getItem('tax_theme') === 'dark' || (!localStorage.getItem('tax_
 
 <script>
 const KEY_DATA = 'tax_data_v1';
-const CATS = ['전체','자동차세금','자동차보험료','생명보험료','토지·건물·공시지가'];
+const CATS = ['전체','자동차세금','자동차보험료','생명보험료','토지·건물'];
 const CAT_COLORS = {'자동차세금':'bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200','자동차보험료':'bg-orange-100 text-orange-800 dark:bg-orange-900 dark:text-orange-200','생명보험료':'bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200','토지·건물세금':'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-200','공시지가':'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-200','기타':'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'};
-let items = [], catFilter = '전체';
+let items = [], catFilter = '전체', chartMode = '세금';
 
 function safeGet(k){ try { return localStorage.getItem(k); } catch(e){ return null; } }
 function safeSet(k,v){ try { localStorage.setItem(k,v); } catch(e){} }
@@ -156,7 +157,7 @@ function render(){
 
   const q = document.getElementById('searchInput').value.trim();
   let list = items.filter(it =>
-    (catFilter === '전체' || it.cat === catFilter || (catFilter === '토지·건물·공시지가' && (it.cat === '토지·건물세금' || it.cat === '공시지가'))) &&
+    (catFilter === '전체' || it.cat === catFilter || (catFilter === '토지·건물' && (it.cat === '토지·건물세금' || it.cat === '공시지가'))) &&
     (!q || it.item.includes(q) || it.cat.includes(q) || (it.memo||'').includes(q)));
   list.sort((a,b) => (+b.year - +a.year) || String(a.cat).localeCompare(String(b.cat)));
 
@@ -165,6 +166,7 @@ function render(){
     el.innerHTML = `<div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-8 text-center">
       <p class="font-bold text-slate-600 dark:text-slate-300">${items.length ? '조건에 맞는 기록이 없어요.' : '아직 기록이 없어요.'}</p>
       <p class="text-xs text-slate-400 mt-1">아래 + 기록 추가, 또는 백업에서 CSV를 가져와 보세요.</p></div>`;
+    renderNotes();
     renderChart();
     return;
   }
@@ -198,13 +200,63 @@ function render(){
 }
 
 
+
+function renderNotes(){
+  const el = document.getElementById('notes');
+  if (catFilter !== '토지·건물') { el.innerHTML = ''; return; }
+  let notes = {};
+  try { notes = JSON.parse(safeGet('tax_notes') || '{}'); } catch(e){}
+  const defs = { '원주': '공동소유', '더샵스타파크': '2017년 계약', '청솔마을': '2013년 이사' };
+  el.innerHTML = `<div class="bg-amber-50 dark:bg-amber-950/50 border border-amber-100 dark:border-amber-900 rounded-2xl p-4 space-y-2">
+    ${Object.keys(defs).map(k => `
+      <label class="flex items-center gap-2 text-sm">
+        <span class="font-extrabold w-24 shrink-0">${k}</span>
+        <input value="${esc(notes[k] ?? defs[k])}" onchange="saveNote('${k}', this.value)"
+          class="flex-1 px-3 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-amber-100 dark:border-amber-900 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500">
+      </label>`).join('')}
+  </div>`;
+}
+function saveNote(k, v){
+  let notes = {};
+  try { notes = JSON.parse(safeGet('tax_notes') || '{}'); } catch(e){}
+  notes[k] = v; safeSet('tax_notes', JSON.stringify(notes));
+}
+function setChartMode(m){ chartMode = m; renderChart(); }
+function priceSeries(name){
+  const byYear = {};
+  items.forEach(it => {
+    const memo = it.memo || '';
+    if (it.item === '원주 재산세' && name === '원주') {
+      const m = memo.match(/([\d,]+)원/);
+      if (m) byYear[it.year] = Number(m[1].replace(/,/g,''));
+      return;
+    }
+    const idx = memo.indexOf(name);
+    if (idx < 0) return;
+    const seg = memo.slice(idx + name.length).split('·')[0];
+    const multi = [...seg.matchAll(/(20\d\d) ([\d,]+)원/g)];
+    if (multi.length) multi.forEach(m => { byYear[Number(m[1])] = Number(m[2].replace(/,/g,'')); });
+    else {
+      const m = seg.match(/([\d,]+)원/);
+      if (m) byYear[it.year] = Number(m[1].replace(/,/g,''));
+    }
+  });
+  return byYear;
+}
+
 function renderChart(){
   const el = document.getElementById('chart');
-  let rows = items.filter(it => catFilter === '전체' ? it.cat !== '공시지가'
-    : catFilter === '토지·건물·공시지가' ? it.cat === '토지·건물세금'
-    : it.cat === catFilter);
-  const byYear = {};
-  rows.forEach(it => { byYear[it.year] = (byYear[it.year] || 0) + (+it.amount || 0); });
+  const isLand = catFilter === '토지·건물';
+  let byYear;
+  if (isLand && chartMode !== '세금') {
+    byYear = priceSeries(chartMode);
+  } else {
+    let rows = items.filter(it => catFilter === '전체' ? it.cat !== '공시지가'
+      : isLand ? it.cat === '토지·건물세금'
+      : it.cat === catFilter);
+    byYear = {};
+    rows.forEach(it => { byYear[it.year] = (byYear[it.year] || 0) + (+it.amount || 0); });
+  }
   const years = Object.keys(byYear).map(Number).sort((a,b) => a-b);
   if (years.length < 2) { el.innerHTML = ''; return; }
   const vals = years.map(y => byYear[y]);
@@ -214,10 +266,15 @@ function renderChart(){
   const y = v => padT + (H - padT - padB) * (1 - (v - min) / (max - min || 1));
   const pts = vals.map((v,i) => x(i).toFixed(1) + ',' + y(v).toFixed(1)).join(' ');
   const label = catFilter === '전체' ? '연도별 세금·보험료 합계'
-    : catFilter === '토지·건물·공시지가' ? '연도별 토지·건물세금 합계 (공시지가 제외)'
+    : isLand ? (chartMode === '세금' ? '연도별 토지·건물세금 합계' : '연도별 ' + chartMode + ' 공시지가')
     : '연도별 ' + catFilter + ' 합계';
+  const modeBtns = isLand ? `<div class="flex gap-1.5 mb-2 flex-wrap">${['세금','원주','더샵스타파크','청솔마을'].map(m =>
+    `<button onclick="setChartMode('${m}')" class="px-3 py-1.5 rounded-full text-xs font-bold ${m === chartMode
+      ? 'bg-amber-600 text-white ring-2 ring-amber-300 dark:ring-amber-400'
+      : 'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'}">${m === '세금' ? '세금 합계' : m + ' 공시지가'}</button>`).join('')}</div>` : '';
   el.innerHTML = `<div class="bg-amber-50 dark:bg-amber-950/50 border border-amber-100 dark:border-amber-900 rounded-2xl p-4">
     <p class="font-extrabold text-sm mb-1">${label}</p>
+    ${modeBtns}
     <p class="text-[11px] text-slate-500 dark:text-slate-400 mb-2">최근 ${years[years.length-1]}년 ${won(vals[vals.length-1])} · 최고 ${won(max)}</p>
     <svg viewBox="0 0 ${W} ${H}" class="w-full">
       <polyline points="${pts}" fill="none" stroke="#d97706" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
