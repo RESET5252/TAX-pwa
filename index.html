@@ -25,6 +25,7 @@ if (localStorage.getItem('tax_theme') === 'dark' || (!localStorage.getItem('tax_
     <div class="flex-1 min-w-0">
       <h1 class="font-extrabold text-lg leading-tight">세금·보험 장부</h1>
       <p class="text-[11px] text-slate-500 dark:text-slate-400">자동차 · 재산세 · 보험료 · 공시지가</p>
+      <p id="syncState" class="text-[11px] font-bold"></p>
     </div>
     <button onclick="openBackup()" class="p-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold">동기화</button>
     <button onclick="toggleTheme()" class="p-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700" title="다크모드">🌓</button>
@@ -104,7 +105,7 @@ if (localStorage.getItem('tax_theme') === 'dark' || (!localStorage.getItem('tax_
     <div class="space-y-4 text-sm">
       <div>
         <p class="font-bold mb-1">구글 시트 동기화</p>
-        <p class="text-xs text-slate-500 dark:text-slate-400 mb-2">Apps Script 웹 앱 URL을 저장하면 폰·PC에서 같은 데이터를 쓸 수 있어요. 처음에는 <b>시트에 반영</b>부터 눌러 이 기기 데이터를 시트로 보내세요. <b>시트에서 불러오기</b>는 이 기기 데이터를 시트 내용으로 덮어씁니다.</p>
+        <p class="text-xs text-slate-500 dark:text-slate-400 mb-2">Apps Script 웹 앱 URL을 저장하면 폰·PC에서 같은 데이터를 쓸 수 있어요. 처음에는 <b>시트에 반영</b>부터 눌러 이 기기 데이터를 시트로 보내세요. 그 뒤로는 기록이 바뀔 때마다 자동으로 반영되고, 앱을 열 때 시트에서 불러옵니다. <b>시트에서 불러오기</b>를 직접 누르면 이 기기 데이터를 시트 내용으로 덮어씁니다.</p>
         <div class="flex gap-2">
           <input id="scriptUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec" class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs focus:outline-none focus:ring-2 focus:ring-amber-500">
           <button onclick="saveScriptUrl()" class="px-3 py-2 rounded-xl bg-slate-800 dark:bg-slate-700 text-white text-xs font-bold shrink-0">저장</button>
@@ -131,7 +132,7 @@ if (localStorage.getItem('tax_theme') === 'dark' || (!localStorage.getItem('tax_
 </div>
 
 <script>
-const KEY_DATA = 'tax_data_v1', KEY_URL = 'tax_script_url';
+const KEY_DATA = 'tax_data_v1', KEY_URL = 'tax_script_url', KEY_READY = 'tax_sync_ready', KEY_DIRTY = 'tax_sync_dirty', KEY_SYNC_AT = 'tax_sync_at';
 const CATS = ['전체','자동차세금','자동차보험료','생명보험료','토지·건물'];
 const CAT_COLORS = {'자동차세금':'bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200','자동차보험료':'bg-orange-100 text-orange-800 dark:bg-orange-900 dark:text-orange-200','생명보험료':'bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200','토지·건물세금':'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-200','공시지가':'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-200','기타':'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'};
 let items = [], catFilter = '전체', chartMode = '세금';
@@ -145,7 +146,7 @@ function load(){
   try { items = JSON.parse(safeGet(KEY_DATA) || '[]'); } catch(e){ items = []; }
   if (!Array.isArray(items)) items = [];
 }
-function save(){ safeSet(KEY_DATA, JSON.stringify(items)); }
+function save(){ safeSet(KEY_DATA, JSON.stringify(items)); if (!suppressAuto) markDirty(); }
 function toggleTheme(){
   const dark = document.documentElement.classList.toggle('dark');
   safeSet('tax_theme', dark ? 'dark' : 'light');
@@ -250,7 +251,9 @@ function toggleNotes(){ safeSet('tax_notes_open', safeGet('tax_notes_open') === 
 function saveNote(k, v){
   let notes = {};
   try { notes = JSON.parse(safeGet('tax_notes') || '{}'); } catch(e){}
+  if (notes[k] === v) return;
   notes[k] = v; safeSet('tax_notes', JSON.stringify(notes));
+  markDirty();
 }
 function setChartMode(m){ chartMode = m; renderChart(); }
 function priceSeries(name){
@@ -451,12 +454,91 @@ function importCsv(input){
 }
 
 // ---------- 동기화 ----------
+let suppressAuto = false, autoTimer = null, syncing = false;
+function syncReady(){ return safeGet(KEY_READY) === '1'; }
+function isDirty(){ return safeGet(KEY_DIRTY) === '1'; }
+function setSyncState(t, color){
+  const el = document.getElementById('syncState');
+  if (el) { el.textContent = t; el.style.color = color || ''; }
+}
+function refreshSyncState(){
+  if (!safeGet(KEY_URL)) setSyncState('동기화 미연결', '#94a3b8');
+  else if (!syncReady()) setSyncState('동기화 첫 반영 필요', '#d97706');
+  else if (isDirty()) setSyncState('동기화 반영 대기·실패', '#e11d48');
+  else setSyncState('동기화됨', '#0d9488');
+}
+function markDirty(){
+  safeSet(KEY_DIRTY, '1');
+  refreshSyncState();
+  scheduleAutoPush();
+}
+function scheduleAutoPush(){
+  if (!safeGet(KEY_URL) || !syncReady()) return;
+  clearTimeout(autoTimer);
+  autoTimer = setTimeout(() => pushSheet(true), 1500);
+}
 function setStatus(t){ document.getElementById('syncStatus').textContent = t; }
 function saveScriptUrl(){
-  safeSet(KEY_URL, document.getElementById('scriptUrl').value.trim());
-  setStatus('웹 앱 URL을 저장했어요.');
+  const v = document.getElementById('scriptUrl').value.trim();
+  if (v !== (safeGet(KEY_URL) || '')) {
+    safeSet(KEY_READY, '0'); safeSet(KEY_SYNC_AT, ''); safeSet(KEY_DIRTY, '1');
+  }
+  safeSet(KEY_URL, v);
+  refreshSyncState();
+  setStatus(syncReady() ? '웹 앱 URL을 저장했어요.' : '웹 앱 URL을 저장했어요. 처음에는 시트에 반영부터 눌러 주세요.');
 }
 function scriptUrl(){ return (safeGet(KEY_URL) || document.getElementById('scriptUrl').value || '').trim(); }
+async function pullSheet(auto){
+  const url = scriptUrl();
+  if (!url) { if (!auto) setStatus('먼저 웹 앱 URL을 저장해 주세요.'); return; }
+  if (auto && !syncReady()) return;
+  if (auto && isDirty()) { scheduleAutoPush(); return; }
+  if (!auto && !confirm('시트 내용으로 이 기기 데이터를 덮어쓸까요?\n시트가 비어 있으면 이 기기 기록이 사라집니다.')) return;
+  if (!auto) setStatus('시트에서 불러오는 중...');
+  try {
+    const res = await fetch(url);
+    const data = await res.json();
+    if (!Array.isArray(data.items)) throw new Error('형식이 올바르지 않아요.');
+    if (!data.items.length && items.length) {
+      setStatus('시트가 비어 있어 이 기기 데이터를 지키기 위해 불러오기를 중단했어요. 시트에 반영을 눌러 주세요.');
+      setSyncState('빈 시트 보호됨 · 반영 필요', '#d97706');
+      return;
+    }
+    const lastAt = safeGet(KEY_SYNC_AT) || '';
+    if (auto && data.updatedAt && lastAt && data.updatedAt <= lastAt) { refreshSyncState(); return; }
+    applyPulled(data);
+    suppressAuto = true; save(); suppressAuto = false;
+    safeSet(KEY_READY, '1'); safeSet(KEY_DIRTY, '0');
+    safeSet(KEY_SYNC_AT, data.updatedAt || new Date().toISOString());
+    render(); refreshSyncState();
+    if (!auto) closeBackup();
+  } catch(e){
+    setSyncState('동기화 불러오기 실패', '#e11d48');
+    if (!auto) setStatus('불러오기 실패: ' + e.message);
+  }
+}
+async function pushSheet(auto){
+  const url = scriptUrl();
+  if (!url) { if (!auto) setStatus('먼저 웹 앱 URL을 저장해 주세요.'); return; }
+  if (auto && !syncReady()) return;
+  if (!auto && !confirm(`앱 기록 ${items.length}건으로 시트 내용을 덮어쓸까요?`)) return;
+  if (syncing) { scheduleAutoPush(); return; }
+  syncing = true;
+  setSyncState('동기화 반영 중...', '#d97706');
+  if (!auto) setStatus('시트에 반영하는 중...');
+  const updatedAt = new Date().toISOString();
+  try {
+    await fetch(url, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain' },
+      body: JSON.stringify(buildPayload(updatedAt)) });
+    safeSet(KEY_READY, '1'); safeSet(KEY_DIRTY, '0'); safeSet(KEY_SYNC_AT, updatedAt);
+    refreshSyncState();
+    if (!auto) setStatus(`반영 요청 완료 (${items.length}건). 시트에서 확인해 보세요.`);
+  } catch(e){
+    safeSet(KEY_DIRTY, '1');
+    setSyncState('동기화 반영 실패', '#e11d48');
+    if (!auto) setStatus('반영 실패: ' + e.message);
+  } finally { syncing = false; }
+}
 function currentNotes(){
   let notes = {};
   try { notes = JSON.parse(safeGet('tax_notes') || '{}'); } catch(e){}
@@ -464,34 +546,16 @@ function currentNotes(){
   Object.keys(defs).forEach(k => { if (!(k in notes)) notes[k] = defs[k]; });
   return notes;
 }
-async function pullSheet(){
-  const url = scriptUrl();
-  if (!url) { setStatus('먼저 웹 앱 URL을 저장해 주세요.'); return; }
-  if (!confirm('시트 내용으로 이 기기 데이터를 덮어쓸까요?\n시트가 비어 있으면 이 기기 기록이 사라집니다.')) return;
-  setStatus('시트에서 불러오는 중...');
-  try {
-    const res = await fetch(url);
-    const data = await res.json();
-    if (!Array.isArray(data.items)) throw new Error('형식이 올바르지 않아요.');
-    items = data.items.map((r, i) => ({
-      id: 't' + i + '_' + String(r.year) + '_' + String(r.item),
-      year: Number(r.year), cat: String(r.cat || '기타'), item: String(r.item || ''),
-      due: String(r.due || ''), amount: Number(r.amount) || 0, memo: String(r.memo || '')
-    })).filter(r => r.item && r.year);
-    if (data.notes && Object.keys(data.notes).length) safeSet('tax_notes', JSON.stringify(data.notes));
-    save(); render(); closeBackup();
-  } catch(e){ setStatus('불러오기 실패: ' + e.message); }
+function buildPayload(updatedAt){
+  return { items: items.map(({id, ...rest}) => rest), notes: currentNotes(), updatedAt };
 }
-async function pushSheet(){
-  const url = scriptUrl();
-  if (!url) { setStatus('먼저 웹 앱 URL을 저장해 주세요.'); return; }
-  if (!confirm(`앱 기록 ${items.length}건으로 시트 내용을 덮어쓸까요?`)) return;
-  setStatus('시트에 반영하는 중...');
-  try {
-    await fetch(url, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain' },
-      body: JSON.stringify({ items: items.map(({id, ...rest}) => rest), notes: currentNotes() }) });
-    setStatus(`반영 요청 완료 (${items.length}건). 시트에서 확인해 보세요.`);
-  } catch(e){ setStatus('반영 실패: ' + e.message); }
+function applyPulled(data){
+  items = data.items.map((r, i) => ({
+    id: 't' + i + '_' + String(r.year) + '_' + String(r.item),
+    year: Number(r.year), cat: String(r.cat || '기타'), item: String(r.item || ''),
+    due: String(r.due || ''), amount: Number(r.amount) || 0, memo: String(r.memo || '')
+  })).filter(r => r.item && r.year);
+  if (data.notes && Object.keys(data.notes).length) safeSet('tax_notes', JSON.stringify(data.notes));
 }
 function copyScriptCode(){
   const code = `const HEADER = ['연도','분류','항목','납부시기','금액','메모'];
@@ -506,7 +570,10 @@ function doGet(){
   const notes = {};
   const nsh = sheet_('메모'); const nlast = nsh.getLastRow();
   if (nlast > 1) nsh.getRange(2, 1, nlast - 1, 2).getValues().forEach(r => { if (r[0]) notes[r[0]] = r[1]; });
-  return ContentService.createTextOutput(JSON.stringify({ items, notes })).setMimeType(ContentService.MimeType.JSON);
+  let updatedAt = '';
+  const cfg = sheet_('설정'); const clast = cfg.getLastRow();
+  if (clast > 1) cfg.getRange(2, 1, clast - 1, 2).getValues().forEach(r => { if (r[0] === '마지막반영') updatedAt = String(r[1]); });
+  return ContentService.createTextOutput(JSON.stringify({ items, notes, updatedAt })).setMimeType(ContentService.MimeType.JSON);
 }
 function doPost(e){
   const data = JSON.parse(e.postData.contents); const sh = sheet_('세금보험');
@@ -521,12 +588,18 @@ function doPost(e){
   nsh.getRange(1, 1, 1, 2).setValues([['항목','내용']]);
   const nrows = Object.keys(data.notes || {}).filter(k => data.notes[k]).map(k => [k, data.notes[k]]);
   if (nrows.length) nsh.getRange(2, 1, nrows.length, 2).setValues(nrows);
+  const cfg = sheet_('설정');
+  cfg.clearContents();
+  cfg.getRange(1, 1, 1, 2).setValues([['항목','값']]);
+  if (data.updatedAt) cfg.getRange(2, 1, 1, 2).setValues([['마지막반영', data.updatedAt]]);
   return ContentService.createTextOutput(JSON.stringify({ ok: true })).setMimeType(ContentService.MimeType.JSON);
 }`;
   navigator.clipboard.writeText(code).then(() => setStatus('Apps Script 코드를 복사했어요. 시트 > 확장 프로그램 > Apps Script에 붙여넣으세요.'));
 }
 
-load(); render();
+load(); render(); refreshSyncState();
+if (syncReady()) { if (isDirty()) scheduleAutoPush(); else pullSheet(true); }
+window.addEventListener('online', () => { if (isDirty()) scheduleAutoPush(); });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 </script>
 </body>
