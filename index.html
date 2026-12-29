@@ -26,7 +26,7 @@ if (localStorage.getItem('tax_theme') === 'dark' || (!localStorage.getItem('tax_
       <h1 class="font-extrabold text-lg leading-tight">세금·보험 장부</h1>
       <p class="text-[11px] text-slate-500 dark:text-slate-400">자동차 · 재산세 · 보험료 · 공시지가</p>
     </div>
-    <button onclick="openBackup()" class="p-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold">백업</button>
+    <button onclick="openBackup()" class="p-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold">동기화</button>
     <button onclick="toggleTheme()" class="p-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700" title="다크모드">🌓</button>
   </div>
   <div class="max-w-2xl mx-auto px-4 pb-3 space-y-2">
@@ -98,21 +98,40 @@ if (localStorage.getItem('tax_theme') === 'dark' || (!localStorage.getItem('tax_
 <div id="backupModal" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4">
   <div class="bg-white dark:bg-slate-900 w-full max-w-lg rounded-t-3xl sm:rounded-3xl p-5">
     <div class="flex items-center justify-between mb-4">
-      <h2 class="font-extrabold text-lg">백업 · 복원</h2>
+      <h2 class="font-extrabold text-lg">동기화 · 백업</h2>
       <button onclick="closeBackup()" class="p-2 rounded-xl text-slate-400">✕</button>
     </div>
-    <p class="text-sm text-slate-500 dark:text-slate-400 mb-4">데이터는 이 기기에만 저장돼요. 핸드폰을 바꾸기 전에 CSV로 내려받아 두고, 새 기기에서 가져오면 복원됩니다.</p>
-    <div class="grid grid-cols-2 gap-2">
-      <button onclick="exportCsv()" class="py-3 rounded-xl bg-amber-600 text-white font-bold text-sm">CSV 다운로드</button>
-      <label class="py-3 rounded-xl bg-slate-100 dark:bg-slate-800 font-bold text-sm text-center cursor-pointer">CSV 가져오기
-        <input id="csvFile" type="file" accept=".csv" class="hidden" onchange="importCsv(this)">
-      </label>
+    <div class="space-y-4 text-sm">
+      <div>
+        <p class="font-bold mb-1">구글 시트 동기화</p>
+        <p class="text-xs text-slate-500 dark:text-slate-400 mb-2">Apps Script 웹 앱 URL을 저장하면 폰·PC에서 같은 데이터를 쓸 수 있어요. 처음에는 <b>시트에 반영</b>부터 눌러 이 기기 데이터를 시트로 보내세요. <b>시트에서 불러오기</b>는 이 기기 데이터를 시트 내용으로 덮어씁니다.</p>
+        <div class="flex gap-2">
+          <input id="scriptUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec" class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs focus:outline-none focus:ring-2 focus:ring-amber-500">
+          <button onclick="saveScriptUrl()" class="px-3 py-2 rounded-xl bg-slate-800 dark:bg-slate-700 text-white text-xs font-bold shrink-0">저장</button>
+        </div>
+        <div class="grid grid-cols-2 gap-2 mt-2">
+          <button onclick="pullSheet()" class="py-2.5 rounded-xl bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-300 font-bold text-sm">시트에서 불러오기</button>
+          <button onclick="pushSheet()" class="py-2.5 rounded-xl bg-amber-600 text-white font-bold text-sm">시트에 반영</button>
+        </div>
+        <p id="syncStatus" class="text-[11px] text-slate-400 mt-2"></p>
+        <button onclick="copyScriptCode()" class="mt-1 text-xs font-bold text-amber-600 dark:text-amber-400 underline">Apps Script 코드 복사</button>
+      </div>
+      <hr class="border-slate-200 dark:border-slate-800">
+      <div>
+        <p class="font-bold mb-2">CSV 백업</p>
+        <div class="grid grid-cols-2 gap-2">
+          <button onclick="exportCsv()" class="py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 font-bold text-sm">CSV 다운로드</button>
+          <label class="py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 font-bold text-sm text-center cursor-pointer">CSV 가져오기
+            <input id="csvFile" type="file" accept=".csv" class="hidden" onchange="importCsv(this)">
+          </label>
+        </div>
+      </div>
     </div>
   </div>
 </div>
 
 <script>
-const KEY_DATA = 'tax_data_v1';
+const KEY_DATA = 'tax_data_v1', KEY_URL = 'tax_script_url';
 const CATS = ['전체','자동차세금','자동차보험료','생명보험료','토지·건물'];
 const CAT_COLORS = {'자동차세금':'bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200','자동차보험료':'bg-orange-100 text-orange-800 dark:bg-orange-900 dark:text-orange-200','생명보험료':'bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200','토지·건물세금':'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-200','공시지가':'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-200','기타':'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'};
 let items = [], catFilter = '전체', chartMode = '세금';
@@ -366,7 +385,7 @@ function deleteItem(){
   save(); closeForm(); render();
 }
 
-function openBackup(){ document.getElementById('backupModal').classList.remove('hidden'); }
+function openBackup(){ document.getElementById('scriptUrl').value = safeGet(KEY_URL) || ''; document.getElementById('backupModal').classList.remove('hidden'); }
 function closeBackup(){ document.getElementById('backupModal').classList.add('hidden'); }
 function exportCsv(){
   const head = '연도,분류,항목,납부시기,금액,메모';
@@ -429,6 +448,82 @@ function importCsv(input){
     save(); render(); closeBackup();
   });
   input.value = '';
+}
+
+// ---------- 동기화 ----------
+function setStatus(t){ document.getElementById('syncStatus').textContent = t; }
+function saveScriptUrl(){
+  safeSet(KEY_URL, document.getElementById('scriptUrl').value.trim());
+  setStatus('웹 앱 URL을 저장했어요.');
+}
+function scriptUrl(){ return (safeGet(KEY_URL) || document.getElementById('scriptUrl').value || '').trim(); }
+function currentNotes(){
+  let notes = {};
+  try { notes = JSON.parse(safeGet('tax_notes') || '{}'); } catch(e){}
+  const defs = { '원주': '공동소유', '더샵스타파크': '2017년 계약', '청솔마을': '2013년 이사' };
+  Object.keys(defs).forEach(k => { if (!(k in notes)) notes[k] = defs[k]; });
+  return notes;
+}
+async function pullSheet(){
+  const url = scriptUrl();
+  if (!url) { setStatus('먼저 웹 앱 URL을 저장해 주세요.'); return; }
+  if (!confirm('시트 내용으로 이 기기 데이터를 덮어쓸까요?\n시트가 비어 있으면 이 기기 기록이 사라집니다.')) return;
+  setStatus('시트에서 불러오는 중...');
+  try {
+    const res = await fetch(url);
+    const data = await res.json();
+    if (!Array.isArray(data.items)) throw new Error('형식이 올바르지 않아요.');
+    items = data.items.map((r, i) => ({
+      id: 't' + i + '_' + String(r.year) + '_' + String(r.item),
+      year: Number(r.year), cat: String(r.cat || '기타'), item: String(r.item || ''),
+      due: String(r.due || ''), amount: Number(r.amount) || 0, memo: String(r.memo || '')
+    })).filter(r => r.item && r.year);
+    if (data.notes && Object.keys(data.notes).length) safeSet('tax_notes', JSON.stringify(data.notes));
+    save(); render(); closeBackup();
+  } catch(e){ setStatus('불러오기 실패: ' + e.message); }
+}
+async function pushSheet(){
+  const url = scriptUrl();
+  if (!url) { setStatus('먼저 웹 앱 URL을 저장해 주세요.'); return; }
+  if (!confirm(`앱 기록 ${items.length}건으로 시트 내용을 덮어쓸까요?`)) return;
+  setStatus('시트에 반영하는 중...');
+  try {
+    await fetch(url, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain' },
+      body: JSON.stringify({ items: items.map(({id, ...rest}) => rest), notes: currentNotes() }) });
+    setStatus(`반영 요청 완료 (${items.length}건). 시트에서 확인해 보세요.`);
+  } catch(e){ setStatus('반영 실패: ' + e.message); }
+}
+function copyScriptCode(){
+  const code = `const HEADER = ['연도','분류','항목','납부시기','금액','메모'];
+function sheet_(name){ const ss = SpreadsheetApp.getActiveSpreadsheet(); let sh = ss.getSheetByName(name); if(!sh) sh = ss.insertSheet(name); return sh; }
+function doGet(){
+  const sh = sheet_('세금보험'); const last = sh.getLastRow(); const items = [];
+  if (last > 1) {
+    sh.getRange(2, 1, last - 1, 6).getValues().forEach(r => { if (!r[2]) return;
+      items.push({ year: r[0], cat: r[1], item: r[2], due: r[3], amount: r[4], memo: r[5] });
+    });
+  }
+  const notes = {};
+  const nsh = sheet_('메모'); const nlast = nsh.getLastRow();
+  if (nlast > 1) nsh.getRange(2, 1, nlast - 1, 2).getValues().forEach(r => { if (r[0]) notes[r[0]] = r[1]; });
+  return ContentService.createTextOutput(JSON.stringify({ items, notes })).setMimeType(ContentService.MimeType.JSON);
+}
+function doPost(e){
+  const data = JSON.parse(e.postData.contents); const sh = sheet_('세금보험');
+  sh.clearContents();
+  sh.getRange(1, 1, 1, 6).setValues([HEADER]);
+  if (data.items && data.items.length) {
+    const rows = data.items.map(it => [it.year, it.cat || '', it.item, it.due || '', it.amount || 0, it.memo || '']);
+    sh.getRange(2, 1, rows.length, 6).setValues(rows);
+  }
+  const nsh = sheet_('메모');
+  nsh.clearContents();
+  nsh.getRange(1, 1, 1, 2).setValues([['항목','내용']]);
+  const nrows = Object.keys(data.notes || {}).filter(k => data.notes[k]).map(k => [k, data.notes[k]]);
+  if (nrows.length) nsh.getRange(2, 1, nrows.length, 2).setValues(nrows);
+  return ContentService.createTextOutput(JSON.stringify({ ok: true })).setMimeType(ContentService.MimeType.JSON);
+}`;
+  navigator.clipboard.writeText(code).then(() => setStatus('Apps Script 코드를 복사했어요. 시트 > 확장 프로그램 > Apps Script에 붙여넣으세요.'));
 }
 
 load(); render();
